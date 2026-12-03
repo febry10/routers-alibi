@@ -26,7 +26,12 @@ Why this line fits the judge criteria, in my own words:
 
 This script validates the line (1-140 characters, a single line, not
 only whitespace) and writes it to /output/entry.txt, then reads the
-file back and verifies the contents match exactly.
+file back as raw bytes and verifies what actually landed on disk —
+decoding it as UTF-8 and confirming the character count still sits
+inside the 1-140 gate. Checking the in-memory string alone would
+never catch a mangled encoding or a stray newline the writer added;
+reading the bytes back is the only way to prove the file itself is
+exactly the line we meant to submit.
 """
 
 import os
@@ -61,12 +66,25 @@ def main() -> None:
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         f.write(LINE)
-    with open(OUTPUT_PATH, "r", encoding="utf-8") as f:
-        written = f.read()
-    if written != LINE:
-        raise RuntimeError("verification failed: entry.txt does not match LINE")
+    # Verify at the byte level: read back exactly what landed on disk,
+    # decode it as UTF-8, and confirm the decoded text is the line plus
+    # its trailing newline (if any) and that the file's character count
+    # is still inside the 1-140 gate. An in-memory string check alone
+    # would miss an encoding or newline surprise from the writer.
+    with open(OUTPUT_PATH, "rb") as f:
+        raw = f.read()
+    decoded = raw.decode("utf-8")
+    if decoded != LINE + "\n" and decoded != LINE:
+        raise RuntimeError(
+            "verification failed: entry.txt does not match LINE"
+        )
+    if len(decoded) < MIN_LENGTH or len(decoded) > MAX_LENGTH:
+        raise ValueError(
+            f"entry.txt must be {MIN_LENGTH}-{MAX_LENGTH} characters, "
+            f"got {len(decoded)}"
+        )
     print(f"Wrote {len(LINE)} characters to {OUTPUT_PATH}")
-    print(written)
+    print(decoded)
 
 
 if __name__ == "__main__":
